@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gerenciador de Clima — Hex-Crawl RPG</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            surface: {
+              950: '#0b0e14',
+              900: '#111620',
+              850: '#161d2b',
+              800: '#1d2638',
+              700: '#29354d',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0b0e14;
+      color: #e2e8f0;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #111620;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #29354d;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4d70;
+    }
+    .cell-current {
+      box-shadow: 0 0 0 2px #f59e0b, 0 0 20px rgba(245, 158, 11, 0.35);
+      z-index: 10;
+    }
+    .cell-anchor-active {
+      outline: 2px dashed rgba(56, 189, 248, 0.75);
+      outline-offset: -4px;
+    }
+    .cell-restricted-out {
+      opacity: 0.25;
+      filter: grayscale(0.75);
+    }
+    @keyframes pulseRoll {
+      0% { transform: scale(1); }
+      40% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+    .animate-roll {
+      animation: pulseRoll 0.28s ease-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-surface-950 text-slate-200 selection:bg-amber-500/30 selection:text-amber-200">
+  <!-- Main App Container -->
+  <div class="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5">
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-800/80 pb-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+            </svg>
+          </div>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">Gerenciador de Clima</h1>
+        </div>
+        <p class="text-xs sm:text-sm text-slate-400 mt-1">
+          Sistema Hex-Crawl • Matriz 6×4 (Temperatura × Precipitação) • Transição 1d8 / 1d6+1
+        </p>
+      </div>
+
+      <!-- Day / Period Counter & Save Status -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="px-3 py-1.5 rounded-xl bg-surface-900 border border-slate-800 flex items-center gap-2 text-xs sm:text-sm">
+          <span class="text-slate-400">Período:</span>
+          <span id="periodDisplay" class="font-semibold text-amber-400">1</span>
+        </div>
+        <button id="toggleRefBtn" class="px-3 py-1.5 rounded-xl bg-surface-850 hover:bg-surface-800 border border-slate-700 text-xs sm:text-sm font-medium text-slate-200 transition flex items-center gap-1.5">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+          </svg>
+          Regras e Tabelas
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible Reference Section -->
+    <section id="referencePanel" class="hidden rounded-2xl bg-surface-900 border border-slate-800 p-4 sm:p-5 space-y-5 shadow-xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h2 class="text-base font-bold text-white flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+          Referência Rápida das Regras
+        </h2>
+        <button id="closeRefBtn" class="text-xs text-slate-400 hover:text-white px-2 py-1 rounded-lg hover:bg-surface-800 transition">Fechar ✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Transition Rules Table -->
+        <div class="space-y-2.5">
+          <h3 class="text-sm font-semibold text-amber-400">1. Regras de Transição Climática (1d8)</h3>
+          <p class="text-xs text-slate-400">Role <strong class="text-slate-200">1d8</strong> a cada 12 horas (ou 24h para clima estável). Em <strong class="text-slate-200">Regiões Áridas e Desertos</strong>, role <strong class="text-slate-200">1d6+1</strong> (faces 2 a 7).</p>
+          <div class="overflow-x-auto rounded-xl border border-slate-800">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-surface-850 text-slate-300 uppercase tracking-wider">
+                <tr>
+                  <th class="px-3 py-2 text-center w-14">Dado</th>
+                  <th class="px-3 py-2">Descrição</th>
+                  <th class="px-3 py-2">Efeito na Matriz</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/80 text-slate-300">
+                <tr><td class="px-3 py-1.5 text-center font-bold text-slate-200">1–2</td><td class="px-3 py-1.5 font-medium">Mantém o clima</td><td class="px-3 py-1.5">Permanece na célula atual.</td></tr>
+                <tr><td class="px-3 py-1.5 text-center font-bold text-sky-400">3</td><td class="px-3 py-1.5 font-medium">Retorno à Âncora</td><td class="px-3 py-1.5">Volta imediatamente para a célula da âncora ativa.</td></tr>
+                <tr><td class="px-3 py-1.5 text-center font-bold text-orange-400">4</td><td class="px-3 py-1.5 font-medium">Temperatura +1</td><td class="px-3 py-1.5">Move 1 linha para baixo (esquenta).</td></tr>
+                <tr><td class="px-3 py-1.5 text-center font-bold text-cyan-400">5</td><td class="px-3 py-1.5 font-medium">Temperatura -1</td><td class="px-3 py-1.5">Move 1 linha para cima (esfria).</td></tr>
+                <tr><td class="px-3 py-1.5 text-center font-bold text-amber-300">6</td><td class="px-3 py-1.5 font-medium">Precipitação -2</td><td class="px-3 py-1.5">Estiagem: move 2 colunas para a esquerda.</td></tr>
+                <tr><td class="px-3 py-1.5 text-center font-bold text-rose-400">7</td><td class="px-3 py-1.5 font-medium">Umidade Quente</td><td class="px-3 py-1.5">Temp. +1 e Precip. +1 (diagonal inferior-direita).</td></tr>
+                <tr><td class="px-3 py-1.5 text-center font-bold text-indigo-400">8</td><td class="px-3 py-1.5 font-medium">Umidade Fria</td><td class="px-3 py-1.5">Temp. -1 e Precip. +1 (diagonal superior-direita).</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="text-[11px] text-slate-400">
+            <strong class="text-slate-300">Regra de Borda:</strong> Se um movimento ultrapassar o limite da tabela (ou da área 3×3 no modo restrito), o marcador permanece na borda.
+          </p>
+        </div>
+
+        <!-- Expedition Effects Table -->
+        <div class="space-y-2.5">
+          <h3 class="text-sm font-semibold text-amber-400">3. Efeitos do Clima em Expedições</h3>
+          <div class="overflow-x-auto rounded-xl border border-slate-800">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-surface-850 text-slate-300 uppercase tracking-wider">
+                <tr>
+                  <th class="px-2.5 py-2">Estado¹</th>
+                  <th class="px-2.5 py-2">Proteção Mínima²</th>
+                  <th class="px-2.5 py-2 text-center">Descanso³</th>
+                  <th class="px-2.5 py-2">Impacto Médio</th>
+                  <th class="px-2.5 py-2">Impacto Severo</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/80 text-slate-300">
+                <tr><td class="px-2.5 py-1.5 font-semibold text-cyan-300">Frio Extremo</td><td class="px-2.5 py-1.5">Agasalho Reforçado</td><td class="px-2.5 py-1.5 text-center">5 vigílias</td><td class="px-2.5 py-1.5">+1 Exaustão</td><td class="px-2.5 py-1.5 text-rose-300">Dano 2d4 (gelo)</td></tr>
+                <tr><td class="px-2.5 py-1.5 font-semibold text-sky-300">Frio</td><td class="px-2.5 py-1.5">Agasalho</td><td class="px-2.5 py-1.5 text-center">4 vigílias</td><td class="px-2.5 py-1.5">+1 Exaustão</td><td class="px-2.5 py-1.5 text-rose-300">Dano 1d4 (gelo)</td></tr>
+                <tr><td class="px-2.5 py-1.5 font-semibold text-emerald-300">Ameno</td><td class="px-2.5 py-1.5">—</td><td class="px-2.5 py-1.5 text-center">4 vigílias</td><td class="px-2.5 py-1.5">—</td><td class="px-2.5 py-1.5">+1 Exaustão</td></tr>
+                <tr><td class="px-2.5 py-1.5 font-semibold text-amber-300">Calor</td><td class="px-2.5 py-1.5">Água dobrada</td><td class="px-2.5 py-1.5 text-center">4 vigílias</td><td class="px-2.5 py-1.5">+1 Exaustão</td><td class="px-2.5 py-1.5">+1 Exaustão</td></tr>
+                <tr><td class="px-2.5 py-1.5 font-semibold text-orange-400">Calor Extremo</td><td class="px-2.5 py-1.5">Água dobrada, roupas próprias</td><td class="px-2.5 py-1.5 text-center">5 vigílias</td><td class="px-2.5 py-1.5">+2 Exaustão</td><td class="px-2.5 py-1.5 text-rose-300">Dano 1d4 (fogo)</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="space-y-1 text-[11px] text-slate-400 leading-relaxed">
+            <p><strong class="text-slate-300">¹ Umidade:</strong> Se estiver encharcado, considere o clima um passo mais frio (se já estiver no Frio Extremo, dobre o dano de Impacto Severo).</p>
+            <p><strong class="text-slate-300">² Proteção Limitada:</strong> Sofre Impacto Médio e Severo a cada 4 vigílias. A critério do GM, proteção parcial permite sofrer apenas Impacto Médio em alguns dias. Dano ambiental não pode ser curado enquanto permanecer desprotegido no ambiente hostil.</p>
+            <p><strong class="text-slate-300">³ Vigílias e Descanso:</strong> O dia é dividido em 8 vigílias (3h cada). Para cada vigília de descanso a menos, faça uma <em>Salvaguarda: Morte</em>; com sucesso, sofre Impacto Médio; em falha, sofre Impacto Médio e Severo.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Controls Panel -->
+    <section class="rounded-2xl bg-surface-900 border border-slate-800 p-4 sm:p-5 shadow-lg space-y-4">
+      <!-- Top row: Anchor Selector + Toggles -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <!-- Active Anchor Buttons -->
+        <div class="space-y-2 flex-1">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Âncora Ativa (Estação / Bioma / Entidade)</span>
+          </div>
+          <div id="anchorButtons" class="flex flex-wrap gap-2"></div>
+
+          <!-- Inline Form to Save Custom Anchor -->
+          <div id="saveAnchorForm" class="hidden mt-2 p-3 rounded-xl bg-surface-950 border border-indigo-500/40 flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div class="text-xs text-slate-300 shrink-0">
+              Salvar célula <span id="saveAnchorCoords" class="font-mono font-bold text-amber-400">T3, P2</span> em:
+            </div>
+            <input
+              id="customAnchorNameInput"
+              type="text"
+              maxlength="15"
+              placeholder="Nome (até 15 caract.)"
+              class="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-surface-900 border border-slate-700 focus:border-indigo-400 focus:outline-none text-xs text-white placeholder-slate-500 uppercase"
+            />
+            <select id="customAnchorSlotSelect" class="px-2.5 py-1.5 rounded-lg bg-surface-900 border border-slate-700 focus:border-indigo-400 focus:outline-none text-xs text-slate-200">
+              <option value="custom_1">Slot 1</option>
+              <option value="custom_2">Slot 2</option>
+            </select>
+            <div class="flex items-center gap-1.5">
+              <button id="confirmSaveAnchorBtn" class="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold transition">Salvar</button>
+              <button id="cancelSaveAnchorBtn" class="px-2.5 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-slate-300 text-xs font-medium transition">Cancelar</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toggles -->
+        <div class="flex flex-wrap items-center gap-3 pt-2 lg:pt-0 lg:border-l lg:border-slate-800 lg:pl-4">
+          <!-- Dice Mode Toggle -->
+          <div class="flex items-center bg-surface-950 p-1 rounded-xl border border-slate-800">
+            <button id="modeD8Btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition">
+              1d8 (Padrão)
+            </button>
+            <button id="modeD6Btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition">
+              1d6+1 (Desertos)
+            </button>
+          </div>
+
+          <!-- Restricted Mode Toggle -->
+          <label class="flex items-center gap-2.5 cursor-pointer bg-surface-950 px-3 py-2 rounded-xl border border-slate-800 select-none">
+            <input id="restrictToggle" type="checkbox" class="sr-only peer">
+            <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:bg-amber-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+            <span class="text-xs font-medium text-slate-300">Restringir Clima (3×3)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Bottom row: Roll Actions & Manual Die Input -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-3 border-t border-slate-800/80">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button id="rollAutoBtn" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 transition flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="12" height="12" x="2" y="10" rx="2" ry="2"/>
+              <path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6"/>
+              <path d="M6 18h.01"/><path d="M10 14h.01"/><path d="M15 6h.01"/><path d="M18 9h.01"/>
+            </svg>
+            <span id="rollAutoLabel">Rolar 1d8</span>
+          </button>
+
+          <button id="goAnchorBtn" class="px-3.5 py-2.5 rounded-xl bg-surface-800 hover:bg-surface-700 border border-slate-700 text-sky-300 text-xs sm:text-sm font-semibold transition">
+            Voltar à Âncora
+          </button>
+
+          <button id="clearHistoryBtn" class="px-3.5 py-2.5 rounded-xl bg-surface-850 hover:bg-rose-950/60 border border-slate-800 hover:border-rose-800/60 text-slate-400 hover:text-rose-300 text-xs sm:text-sm font-medium transition">
+            Limpar Histórico
+          </button>
+        </div>
+
+        <!-- Manual Die Input Buttons -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs text-slate-400 mr-1 font-medium">Entrada manual:</span>
+          <div id="manualDiceButtons" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Grid: Current Weather Summary + 6x4 Matrix + History -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+      <!-- Left Column: Current Status + 6x4 Matrix (8 cols on XL) -->
+      <div class="xl:col-span-8 space-y-5">
+
+        <!-- Current Weather Card -->
+        <section id="currentSummaryCard" class="rounded-2xl bg-surface-900 border border-slate-800 p-4 sm:p-5 shadow-lg">
+          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 border border-amber-500/30">Clima Atual</span>
+                <span id="currentCoordsBadge" class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-surface-800 text-slate-300 border border-slate-700">T3, P2</span>
+                <span id="currentAnchorBadge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">★ Âncora Ativa</span>
+              </div>
+              <h2 id="currentWeatherName" class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">—</h2>
+              <p id="currentAxisText" class="text-xs sm:text-sm text-slate-400">—</p>
+            </div>
+
+            <!-- Last Roll Pill -->
+            <div id="lastRollBox" class="shrink-0 rounded-xl bg-surface-950 border border-slate-800 px-4 py-2.5 text-center min-w-[125px]">
+              <div class="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">Última Rolagem</div>
+              <div id="lastRollValue" class="text-2xl font-extrabold text-amber-400 leading-tight">—</div>
+              <div id="lastRollEffect" class="text-[11px] text-slate-400 mt-0.5">Aguardando...</div>
+            </div>
+          </div>
+
+          <!-- Combined Effects & Expedition Survival Row -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 pt-4 border-t border-slate-800/80">
+            <!-- Combined Effects -->
+            <div class="space-y-2">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Efeitos Imediatos (Coluna + Célula)</h3>
+              <div id="combinedEffectsList" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <!-- Expedition Survival Table Match -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Efeitos em Expedições</h3>
+                <span id="survivalStateLabel" class="text-xs font-bold text-slate-200">—</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div class="rounded-lg bg-surface-950 border border-slate-800 p-2">
+                  <div class="text-[10px] text-slate-500 uppercase">Proteção</div>
+                  <div id="survProtection" class="font-semibold text-slate-200 mt-0.5">—</div>
+                </div>
+                <div class="rounded-lg bg-surface-950 border border-slate-800 p-2">
+                  <div class="text-[10px] text-slate-500 uppercase">Descanso</div>
+                  <div id="survRest" class="font-semibold text-slate-200 mt-0.5">—</div>
+                </div>
+                <div class="rounded-lg bg-surface-950 border border-slate-800 p-2">
+                  <div class="text-[10px] text-slate-500 uppercase">Imp. Médio</div>
+                  <div id="survMedium" class="font-semibold text-amber-300 mt-0.5">—</div>
+                </div>
+                <div class="rounded-lg bg-surface-950 border border-slate-800 p-2">
+                  <div class="text-[10px] text-slate-500 uppercase">Imp. Severo</div>
+                  <div id="survSevere" class="font-semibold text-rose-300 mt-0.5">—</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6x4 Interactive Matrix -->
+        <section class="rounded-2xl bg-surface-900 border border-slate-800 p-3 sm:p-4 shadow-lg">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
+            <h3 class="text-sm font-bold text-white">Matriz Unificada: Temperatura × Precipitação</h3>
+            <div class="flex items-center gap-3 text-[11px] text-slate-400">
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block"></span> Atual</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm border border-dashed border-sky-400 inline-block"></span> Âncora Ativa</span>
+              <span class="hidden sm:inline text-slate-500">• Clique em qualquer célula para mover</span>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto pb-1">
+            <table id="weatherMatrixTable" class="w-full min-w-[680px] border-separate border-spacing-1.5 text-left">
+              <!-- Generated dynamically by JS -->
+            </table>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Right Column: Roll History (4 cols on XL) -->
+      <aside class="xl:col-span-4 rounded-2xl bg-surface-900 border border-slate-800 p-4 sm:p-5 shadow-lg flex flex-col max-h-[820px]">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-white">Histórico de Rolagens</h3>
+            <p class="text-[11px] text-slate-400">Cada rolagem avança 1 período</p>
+          </div>
+          <span id="historyCount" class="text-xs font-mono px-2 py-0.5 rounded-md bg-surface-800 text-slate-300">0</span>
+        </div>
+
+        <div id="historyList" class="space-y-2 overflow-y-auto pr-1 flex-1 min-h-[260px]">
+          <div class="text-center text-slate-500 text-xs py-12">
+            Nenhuma rolagem registrada ainda.<br>Use o botão <strong class="text-slate-400">Rolar</strong> ou clique em um número manual.
+          </div>
+        </div>
+      </aside>
+
+    </div>
+
+    <!-- Footer -->
+    <footer class="text-center text-[11px] text-slate-500 pt-2 pb-4">
+      Estado salvo automaticamente no navegador (<span class="font-mono text-slate-400">localStorage</span>).
+    </footer>
+  </div>
+
+  <!-- Toast Notification (replaces alert()) -->
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-4 py-2.5 rounded-xl bg-surface-800 border border-slate-700 text-xs font-medium text-white shadow-2xl transition-opacity duration-200"></div>
+
+  <script>
+    /**
+     * =========================================================================
+     * DADOS DO SISTEMA DE CLIMA (MATRIZ 6×4, ÂNCORAS E EFEITOS DE EXPEDIÇÃO)
+     * =========================================================================
+     */
+    const STORAGE_KEY = 'hex_crawl_gerenciador_clima_v1';
+
+    const COLUMNS = [
+      { id: 1, title: '1: SEM PRECIPITAÇÃO', shortTitle: 'Sem Precipitação', effects: [] },
+      { id: 2, title: '2: NEBULOSO', shortTitle: 'Nebuloso', effects: [] },
+      { id: 3, title: '3: PRECIPITAÇÃO MÉDIA', shortTitle: 'Precipitação Média', effects: ['Apaga rastros'] },
+      { id: 4, title: '4: TEMPESTADES', shortTitle: 'Tempestades', effects: ['Encobrimento', 'Apaga rastros', 'Se perde em 2:6'] },
+    ];
+
+    const ROWS = [
+      { id: 1, title: '1: FRIO EXTREMO', shortTitle: 'Frio Extremo', survivalKey: 'frio_extremo', bgClass: 'bg-cyan-950/35 border-cyan-900/50 hover:bg-cyan-900/40' },
+      { id: 2, title: '2: FRIO', shortTitle: 'Frio', survivalKey: 'frio', bgClass: 'bg-sky-950/35 border-sky-900/50 hover:bg-sky-900/40' },
+      { id: 3, title: '3: FRIO AMENO', shortTitle: 'Frio Ameno', survivalKey: 'ameno', bgClass: 'bg-slate-800/45 border-slate-700/60 hover:bg-slate-800/75' },
+      { id: 4, title: '4: CALOR AMENO', shortTitle: 'Calor Ameno', survivalKey: 'ameno', bgClass: 'bg-emerald-950/25 border-emerald-900/40 hover:bg-emerald-900/35' },
+      { id: 5, title: '5: CALOR', shortTitle: 'Calor', survivalKey: 'calor', bgClass: 'bg-amber-950/30 border-amber-900/45 hover:bg-amber-900/40' },
+      { id: 6, title: '6: CALOR EXTREMO', shortTitle: 'Calor Extremo', survivalKey: 'calor_extremo', bgClass: 'bg-orange-950/35 border-orange-900/50 hover:bg-orange-900/45' },
+    ];
+
+    const SURVIVAL_TABLE = {
+      frio_extremo: { label: 'Frio Extremo', protection: 'Agasalho Reforçado', rest: '5 vigílias', medium: '+1 Exaustão', severe: 'Dano 2d4 (gelo)', color: 'text-cyan-300' },
+      frio: { label: 'Frio', protection: 'Agasalho', rest: '4 vigílias', medium: '+1 Exaustão', severe: 'Dano 1d4 (gelo)', color: 'text-sky-300' },
+      ameno: { label: 'Ameno', protection: '—', rest: '4 vigílias', medium: '—', severe: '+1 Exaustão', color: 'text-emerald-300' },
+      calor: { label: 'Calor', protection: 'Água dobrada', rest: '4 vigílias', medium: '+1 Exaustão', severe: '+1 Exaustão', color: 'text-amber-300' },
+      calor_extremo: { label: 'Calor Extremo', protection: 'Água dobrada, roupas próprias', rest: '5 vigílias', medium: '+2 Exaustão', severe: 'Dano 1d4 (fogo)', color: 'text-orange-400' },
+    };
+
+    const ANCHORS = [
+      { id: 'inverno', label: 'INVERNO', row: 2, col: 1, defaultMode: 'd8', badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+      { id: 'outono', label: 'OUTONO', row: 3, col: 2, defaultMode: 'd8', badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+      { id: 'primavera', label: 'PRIMAVERA', row: 4, col: 3, defaultMode: 'd8', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+      { id: 'verao', label: 'VERÃO', row: 5, col: 2, defaultMode: 'd8', badgeClass: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40' },
+      { id: 'montanhas', label: 'MONTANHAS', row: 1, col: 2, defaultMode: 'd8', badgeClass: 'bg-slate-400/20 text-slate-200 border-slate-400/40' },
+      { id: 'senhora_branca', label: 'SENHORA BRANCA', row: 2, col: 2, defaultMode: 'd8', badgeClass: 'bg-cyan-400/20 text-cyan-200 border-cyan-400/40' },
+      { id: 'desertos', label: 'DESERTOS', row: 6, col: 1, defaultMode: 'd6p1', badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/40' },
+    ];
+
+    // 6x4 Matrix keyed by "row-col"
+    const MATRIX = {
+      // T1: Frio Extremo
+      '1-1': { name: 'Frio Congelante Limpo', effects: ['Agasalho reforç.'], tag: null },
+      '1-2': { name: 'Geada Negra e Vento Cortante', effects: ['Agasalho reforç.', 'Encobrimento'], tag: 'MONTANHAS' },
+      '1-3': { name: 'Neve Moderada', effects: ['Agasalho reforç.', 'Deslocam. 1/2'], tag: null },
+      '1-4': { name: 'Nevasca Severa', effects: ['Agasalho reforç.', 'Deslocam. 1/4'], tag: null },
+      // T2: Frio
+      '2-1': { name: 'Dia Ensolarado e Gelado', effects: ['Agasalho'], tag: 'INVERNO' },
+      '2-2': { name: 'Nevoeiro ou Nublado Gelado', effects: ['Agasalho', 'Encobrimento'], tag: 'SENHORA BRANCA' },
+      '2-3': { name: 'Chuva Fria Contínua ou Neve', effects: ['Agasalho', 'Deslocam. 1/2'], tag: null },
+      '2-4': { name: 'Tempestade de Gelo ou Granizo', effects: ['Agasalho', 'Deslocam. 1/4'], tag: null },
+      // T3: Frio Ameno
+      '3-1': { name: 'Céu Aberto e Ameno', effects: [], tag: null },
+      '3-2': { name: 'Céu Nublado e Vento Frio', effects: [], tag: 'OUTONO' },
+      '3-3': { name: 'Garoa ou Chuva Leve', effects: [], tag: null },
+      '3-4': { name: 'Vendaval com Chuva Forte', effects: ['Deslocam. 1/2'], tag: null },
+      // T4: Calor Ameno
+      '4-1': { name: 'Tempo Claro e Agradável', effects: [], tag: null },
+      '4-2': { name: 'Parcialmente Nublado e Brisa', effects: [], tag: null },
+      '4-3': { name: 'Chuva Passageira', effects: [], tag: 'PRIMAVERA' },
+      '4-4': { name: 'Tempestade de Vento e Chuva', effects: ['Deslocam. 1/2'], tag: null },
+      // T5: Calor
+      '5-1': { name: 'Sol Forte e Abafado', effects: ['Água dobrada'], tag: null },
+      '5-2': { name: 'Mormaço ou Céu Encoberto', effects: ['Água dobrada'], tag: 'VERÃO' },
+      '5-3': { name: 'Temporal Rápido', effects: [], tag: null },
+      '5-4': { name: 'Tempestade Intensa', effects: ['Deslocam. 1/2', 'Enxurradas'], tag: null },
+      // T6: Calor Extremo
+      '6-1': { name: 'Onda de Calor ou Seca Extrema', effects: ['Água dobrada', 'Trajes deserto'], tag: 'DESERTOS' },
+      '6-2': { name: 'Vento Quente ou Miragem', effects: ['Água dobrada', 'Trajes deserto'], tag: null },
+      '6-3': { name: 'Chuva Abafada', effects: ['Água dobrada', 'Trajes deserto', 'Deslocam. 1/2'], tag: null },
+      '6-4': { name: 'Tempestade Seca ou Vendaval de Poeira', effects: ['Água dobrada', 'Trajes deserto', 'Deslocam. 1/4'], tag: null },
+    };
+
+    const TRANSITION_INFO = {
+      1: { label: 'Mantém o clima', dRow: 0, dCol: 0, isAnchor: false },
+      2: { label: 'Mantém o clima', dRow: 0, dCol: 0, isAnchor: false },
+      3: { label: 'Retorno à Âncora', dRow: 0, dCol: 0, isAnchor: true },
+      4: { label: 'Temperatura +1', dRow: 1, dCol: 0, isAnchor: false },
+      5: { label: 'Temperatura -1', dRow: -1, dCol: 0, isAnchor: false },
+      6: { label: 'Precipitação -2', dRow: 0, dCol: -2, isAnchor: false },
+      7: { label: 'Umidade Quente (T+1, P+1)', dRow: 1, dCol: 1, isAnchor: false },
+      8: { label: 'Umidade Fria (T-1, P+1)', dRow: -1, dCol: 1, isAnchor: false },
+    };
+
+    /**
+     * =========================================================================
+     * ESTADO DA APLICAÇÃO E PERSISTÊNCIA (LOCALSTORAGE)
+     * =========================================================================
+     */
+    const DEFAULT_STATE = {
+      activeAnchorId: 'outono',
+      currentRow: 3,
+      currentCol: 2,
+      diceMode: 'd8', // 'd8' | 'd6p1'
+      restricted: false,
+      periodsElapsed: 0, // incremented per roll; displayed as 1, 2, 3...
+      lastRoll: null, // { value, modeLabel, desc, raw }
+      history: [], // [{ period, dayText, rollLabel, rollValue, desc, from, to, cellName }]
+      customAnchors: [
+        { id: 'custom_1', label: '', row: null, col: null, badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' },
+        { id: 'custom_2', label: '', row: null, col: null, badgeClass: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/40' },
+      ],
+    };
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(DEFAULT_STATE);
+        const parsed = JSON.parse(raw);
+        return { ...structuredClone(DEFAULT_STATE), ...parsed };
+      } catch (err) {
+        console.warn('Erro ao carregar localStorage:', err);
+        return structuredClone(DEFAULT_STATE);
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        console.warn('Erro ao salvar localStorage:', err);
+      }
+    }
+    function getAllAnchors() {
+      const savedCustoms = (state.customAnchors || []).filter(c => c.label && c.row !== null && c.col !== null);
+      return [...ANCHORS, ...savedCustoms];
+    }
+
+    function getActiveAnchor() {
+      const all = getAllAnchors();
+      return all.find(a => a.id === state.activeAnchorId) || ANCHORS[0];
+    }
+
+    function getBounds() {
+      if (!state.restricted) {
+        return { minRow: 1, maxRow: 6, minCol: 1, maxCol: 4 };
+      }
+      const anchor = getActiveAnchor();
+      return {
+        minRow: Math.max(1, anchor.row - 1),
+        maxRow: Math.min(6, anchor.row + 1),
+        minCol: Math.max(1, anchor.col - 1),
+        maxCol: Math.min(4, anchor.col + 1),
+      };
+    }
+
+    function clamp(val, min, max) {
+      return Math.max(min, Math.min(max, val));
+    }
+
+    function formatPeriod(periods) {
+      return `${periods + 1}`;
+    }
+
+    let toastTimeout;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        el.classList.add('hidden');
+      }, 2400);
+    }
+
+    /**
+     * =========================================================================
+     * LÓGICA DE TRANSIÇÃO CLIMÁTICA
+     * =========================================================================
+     */
+    function applyRollResult(rollValue, sourceText = '') {
+      const info = TRANSITION_INFO[rollValue];
+      if (!info) return;
+
+      const anchor = getActiveAnchor();
+      const bounds = getBounds();
+      const fromRow = state.currentRow;
+      const fromCol = state.currentCol;
+
+      let nextRow = fromRow;
+      let nextCol = fromCol;
+      let borderHit = false;
+
+      if (info.isAnchor) {
+        nextRow = anchor.row;
+        nextCol = anchor.col;
+      } else {
+        const rawRow = fromRow + info.dRow;
+        const rawCol = fromCol + info.dCol;
+        nextRow = clamp(rawRow, bounds.minRow, bounds.maxRow);
+        nextCol = clamp(rawCol, bounds.minCol, bounds.maxCol);
+        if (nextRow !== rawRow || nextCol !== rawCol) {
+          borderHit = true;
+        }
+      }
+
+      state.currentRow = nextRow;
+      state.currentCol = nextCol;
+      state.periodsElapsed += 1;
+
+      const modeLabel = state.diceMode === 'd6p1' ? '1d6+1' : '1d8';
+      const cell = MATRIX[`${nextRow}-${nextCol}`];
+      const effectText = borderHit ? `${info.label} (borda)` : info.label;
+
+      state.lastRoll = {
+        value: rollValue,
+        modeLabel,
+        desc: effectText,
+      };
+
+      state.history.unshift({
+        period: state.periodsElapsed,
+        dayText: `Período ${state.periodsElapsed}`,
+        rollLabel: modeLabel,
+        rollValue,
+        source: sourceText,
+        desc: effectText,
+        from: `T${fromRow},P${fromCol}`,
+        to: `T${nextRow},P${nextCol}`,
+        cellName: cell.name,
+      });
+
+      if (state.history.length > 80) {
+        state.history.pop();
+      }
+
+      saveState();
+      renderAll();
+
+      const lastBox = document.getElementById('lastRollBox');
+      lastBox.classList.remove('animate-roll');
+      void lastBox.offsetWidth;
+      lastBox.classList.add('animate-roll');
+    }
+
+    function rollAuto() {
+      let value;
+      let sourceText = '';
+      if (state.diceMode === 'd6p1') {
+        const d6 = Math.floor(Math.random() * 6) + 1;
+        value = d6 + 1;
+        sourceText = `${d6}+1`;
+      } else {
+        value = Math.floor(Math.random() * 8) + 1;
+        sourceText = `${value}`;
+      }
+      applyRollResult(value, sourceText);
+    }
+
+    function selectAnchor(anchorId) {
+      const anchor = getAllAnchors().find(a => a.id === anchorId);
+      if (!anchor) return;
+
+      state.activeAnchorId = anchor.id;
+      state.currentRow = anchor.row;
+      state.currentCol = anchor.col;
+
+      // Auto-switch to 1d6+1 when selecting Desertos, otherwise keep/restore d8
+      if (anchor.id === 'desertos') {
+        state.diceMode = 'd6p1';
+      } else if (state.diceMode === 'd6p1') {
+        state.diceMode = 'd8';
+      }
+
+      state.lastRoll = {
+        value: '★',
+        modeLabel: 'Âncora',
+        desc: `Definido: ${anchor.label}`,
+      };
+
+      saveState();
+      renderAll();
+      showToast(`Âncora alterada para [${anchor.label}] (${anchor.id === 'desertos' ? '1d6+1 ativado' : '1d8'})`);
+    }
+
+    function saveCustomAnchor(slotId, rawName) {
+      const cleanName = rawName.replace(/[\[\]]/g, '').trim().slice(0, 15).toUpperCase();
+      if (!cleanName) {
+        showToast('Digite um nome válido (até 15 caracteres).');
+        return;
+      }
+      if (!state.customAnchors) {
+        state.customAnchors = structuredClone(DEFAULT_STATE.customAnchors);
+      }
+      const slot = state.customAnchors.find(c => c.id === slotId);
+      if (!slot) return;
+
+      slot.label = cleanName;
+      slot.row = state.currentRow;
+      slot.col = state.currentCol;
+      state.activeAnchorId = slot.id;
+
+      saveState();
+      renderAll();
+      document.getElementById('saveAnchorForm').classList.add('hidden');
+      document.getElementById('customAnchorNameInput').value = '';
+      showToast(`Âncora personalizada [${cleanName}] salva em T${slot.row}, P${slot.col}!`);
+    }
+
+    function removeCustomAnchor(slotId) {
+      if (!state.customAnchors) return;
+      const slot = state.customAnchors.find(c => c.id === slotId);
+      if (!slot) return;
+      const oldName = slot.label;
+      slot.label = '';
+      slot.row = null;
+      slot.col = null;
+
+      if (state.activeAnchorId === slotId) {
+        state.activeAnchorId = 'outono';
+      }
+      saveState();
+      renderAll();
+      showToast(`Âncora [${oldName}] removida.`);
+    }
+
+    function moveDirectlyToCell(row, col) {
+      const bounds = getBounds();
+      if (state.restricted && (row < bounds.minRow || row > bounds.maxRow || col < bounds.minCol || col > bounds.maxCol)) {
+        showToast('Célula fora da área restrita (3×3) da âncora.');
+        return;
+      }
+      const from = `T${state.currentRow},P${state.currentCol}`;
+      state.currentRow = row;
+      state.currentCol = col;
+      const cell = MATRIX[`${row}-${col}`];
+      state.lastRoll = {
+        value: '✎',
+        modeLabel: 'Manual',
+        desc: `Movido para T${row}, P${col}`,
+      };
+      state.history.unshift({
+        period: state.periodsElapsed,
+        dayText: `Período ${state.periodsElapsed + 1}`,
+        rollLabel: 'Clique',
+        rollValue: '✎',
+        source: 'Manual',
+        desc: 'Movimento direto',
+        from,
+        to: `T${row},P${col}`,
+        cellName: cell.name,
+      });
+      if (state.history.length > 80) state.history.pop();
+      saveState();
+      renderAll();
+    }
+
+    /**
+     * =========================================================================
+     * RENDERIZAÇÃO DA INTERFACE
+     * =========================================================================
+     */
+    function renderAnchors() {
+      const container = document.getElementById('anchorButtons');
+
+      // 7 âncoras padrão
+      const defaultHtml = ANCHORS.map(anchor => {
+        const isActive = anchor.id === state.activeAnchorId;
+        const activeClasses = isActive
+          ? `${anchor.badgeClass} ring-2 ring-offset-2 ring-offset-surface-900 ring-sky-400/70 font-bold`
+          : 'bg-surface-950 border-slate-800 text-slate-300 hover:bg-surface-800 hover:border-slate-700';
+        return `
+          <button
+            data-anchor-id="${anchor.id}"
+            class="px-3 py-1.5 rounded-xl border text-xs transition flex items-center gap-1.5 ${activeClasses}"
+            title="Âncora em T${anchor.row}, P${anchor.col}"
+          >
+            <span>[${anchor.label}]</span>
+            <span class="text-[10px] opacity-70 font-mono">T${anchor.row},P${anchor.col}</span>
+          </button>
+        `;
+      }).join('');
+
+      // 2 slots de âncoras personalizadas alinhados na mesma grade
+      const customs = state.customAnchors || DEFAULT_STATE.customAnchors;
+      const customHtml = customs.map((slot, idx) => {
+        const isSaved = Boolean(slot.label && slot.row !== null && slot.col !== null);
+        if (!isSaved) {
+          return `
+            <button
+              data-custom-add="${slot.id}"
+              class="px-3 py-1.5 rounded-xl border border-dashed border-slate-700 hover:border-indigo-500/60 bg-surface-950/60 hover:bg-indigo-500/10 text-slate-400 hover:text-indigo-300 text-xs transition flex items-center gap-1"
+              title="Salvar a célula atual (T${state.currentRow}, P${state.currentCol}) no Slot ${idx + 1}"
+            >
+              <span>+ Personalizada ${idx + 1}</span>
+            </button>
+          `;
+        }
+        const isActive = slot.id === state.activeAnchorId;
+        const activeClasses = isActive
+          ? `${slot.badgeClass} ring-2 ring-offset-2 ring-offset-surface-900 ring-sky-400/70 font-bold`
+          : 'bg-surface-950 border-slate-800 text-slate-300 hover:bg-surface-800 hover:border-slate-700';
+        return `
+          <div class="inline-flex items-center rounded-xl border text-xs transition overflow-hidden ${activeClasses}">
+            <button
+              data-anchor-id="${slot.id}"
+              class="px-3 py-1.5 flex items-center gap-1.5 transition"
+              title="Selecionar âncora personalizada em T${slot.row}, P${slot.col}"
+            >
+              <span>[${slot.label}]</span>
+              <span class="text-[10px] opacity-70 font-mono">T${slot.row},P${slot.col}</span>
+            </button>
+            <button
+              data-custom-delete="${slot.id}"
+              class="pr-2.5 pl-1.5 py-1.5 text-[11px] leading-none text-slate-400 hover:text-rose-300 hover:bg-rose-950/60 border-l border-slate-700/60 transition"
+              title="Remover âncora [${slot.label}]"
+            >×</button>
+          </div>
+        `;
+      }).join('');
+
+      container.innerHTML = defaultHtml + customHtml;
+
+      container.querySelectorAll('[data-anchor-id]').forEach(btn => {
+        btn.addEventListener('click', () => selectAnchor(btn.dataset.anchorId));
+      });
+
+      container.querySelectorAll('[data-custom-add]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const slotId = btn.dataset.customAdd;
+          document.getElementById('saveAnchorCoords').textContent = `T${state.currentRow}, P${state.currentCol}`;
+          document.getElementById('customAnchorSlotSelect').value = slotId;
+          document.getElementById('saveAnchorForm').classList.remove('hidden');
+          document.getElementById('customAnchorNameInput').focus();
+        });
+      });
+
+      container.querySelectorAll('[data-custom-delete]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeCustomAnchor(btn.dataset.customDelete);
+        });
+      });
+
+      const coordsLabel = document.getElementById('saveAnchorCoords');
+      if (coordsLabel) {
+        coordsLabel.textContent = `T${state.currentRow}, P${state.currentCol}`;
+      }
+    }
+
+    function renderModeToggles() {
+      const d8Btn = document.getElementById('modeD8Btn');
+      const d6Btn = document.getElementById('modeD6Btn');
+      const restrictToggle = document.getElementById('restrictToggle');
+      const rollAutoLabel = document.getElementById('rollAutoLabel');
+
+      if (state.diceMode === 'd8') {
+        d8Btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-amber-500 text-slate-950 shadow';
+        d6Btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white';
+        rollAutoLabel.textContent = 'Rolar 1d8';
+      } else {
+        d6Btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-orange-500 text-slate-950 shadow';
+        d8Btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white';
+        rollAutoLabel.textContent = 'Rolar 1d6+1';
+      }
+
+      restrictToggle.checked = state.restricted;
+    }
+
+    function renderManualDiceButtons() {
+      const container = document.getElementById('manualDiceButtons');
+      const min = state.diceMode === 'd6p1' ? 2 : 1;
+      const max = state.diceMode === 'd6p1' ? 7 : 8;
+      let html = '';
+      for (let i = min; i <= max; i++) {
+        html += `
+          <button
+            data-roll-val="${i}"
+            title="${TRANSITION_INFO[i].label}"
+            class="w-8 h-8 rounded-lg bg-surface-950 hover:bg-surface-800 border border-slate-700 hover:border-amber-500/60 text-xs font-bold text-slate-200 hover:text-amber-300 transition"
+          >${i}</button>
+        `;
+      }
+      container.innerHTML = html;
+      container.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const val = parseInt(btn.dataset.rollVal, 10);
+          applyRollResult(val, `Manual (${val})`);
+        });
+      });
+    }
+
+    function renderSummary() {
+      const row = ROWS.find(r => r.id === state.currentRow);
+      const col = COLUMNS.find(c => c.id === state.currentCol);
+      const cell = MATRIX[`${state.currentRow}-${state.currentCol}`];
+      const anchor = getActiveAnchor();
+      const isAtAnchor = state.currentRow === anchor.row && state.currentCol === anchor.col;
+      const surv = SURVIVAL_TABLE[row.survivalKey];
+
+      document.getElementById('periodDisplay').textContent = formatPeriod(state.periodsElapsed);
+      document.getElementById('currentCoordsBadge').textContent = `T${row.id}, P${col.id}`;
+      document.getElementById('currentAnchorBadge').classList.toggle('hidden', !isAtAnchor);
+      document.getElementById('currentWeatherName').textContent = cell.name;
+      document.getElementById('currentAxisText').textContent = `${row.shortTitle} × ${col.shortTitle}`;
+
+      // Combined effects (Column + Cell, deduplicated)
+      const combined = [...new Set([...col.effects, ...cell.effects])];
+      const effectsContainer = document.getElementById('combinedEffectsList');
+      if (combined.length === 0) {
+        effectsContainer.innerHTML = '<span class="text-xs text-slate-500 italic">Nenhum efeito climático imediato.</span>';
+      } else {
+        effectsContainer.innerHTML = combined.map(eff => {
+          const isColEffect = col.effects.includes(eff);
+          const colorCls = isColEffect
+            ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+            : 'bg-amber-500/15 text-amber-200 border-amber-500/30';
+          return `<span class="px-2.5 py-1 rounded-lg border text-xs font-medium ${colorCls}">${eff}</span>`;
+        }).join('');
+      }
+
+      // Survival info
+      const survLabel = document.getElementById('survivalStateLabel');
+      survLabel.textContent = surv.label;
+      survLabel.className = `text-xs font-bold ${surv.color}`;
+      document.getElementById('survProtection').textContent = surv.protection;
+      document.getElementById('survRest').textContent = surv.rest;
+      document.getElementById('survMedium').textContent = surv.medium;
+      document.getElementById('survSevere').textContent = surv.severe;
+
+      // Last roll box
+      if (state.lastRoll) {
+        document.getElementById('lastRollValue').textContent = state.lastRoll.value;
+        document.getElementById('lastRollEffect').textContent = `${state.lastRoll.modeLabel} • ${state.lastRoll.desc}`;
+      } else {
+        document.getElementById('lastRollValue').textContent = '—';
+        document.getElementById('lastRollEffect').textContent = 'Aguardando...';
+      }
+    }
+
+    function renderMatrix() {
+      const table = document.getElementById('weatherMatrixTable');
+      const anchor = getActiveAnchor();
+      const bounds = getBounds();
+
+      let html = `
+        <thead>
+          <tr>
+            <th class="w-36 p-2 rounded-xl bg-surface-950 border border-slate-800 text-[11px] font-bold text-slate-400 text-center">
+              Precip. →<br><span class="text-slate-500">Temp. ↓</span>
+            </th>
+      `;
+
+      COLUMNS.forEach(col => {
+        const effHtml = col.effects.length
+          ? `<div class="mt-1 text-[10px] font-normal text-sky-300/90 leading-tight">${col.effects.map(e => `• ${e}`).join('<br>')}</div>`
+          : '';
+        html += `
+          <th class="p-2.5 rounded-xl bg-surface-950 border border-slate-800 align-top">
+            <div class="text-[11px] font-bold text-slate-200 tracking-wide">${col.title}</div>
+            ${effHtml}
+          </th>
+        `;
+      });
+
+      html += `</tr></thead><tbody>`;
+
+      ROWS.forEach(row => {
+        html += `
+          <tr>
+            <th class="p-2.5 rounded-xl bg-surface-950 border border-slate-800 align-middle">
+              <div class="text-[11px] font-bold text-slate-200 leading-tight">${row.title}</div>
+            </th>
+        `;
+
+        COLUMNS.forEach(col => {
+          const cell = MATRIX[`${row.id}-${col.id}`];
+          const isCurrent = state.currentRow === row.id && state.currentCol === col.id;
+          const isAnchorCell = anchor.row === row.id && anchor.col === col.id;
+          const isOutOfBounds = state.restricted && (row.id < bounds.minRow || row.id > bounds.maxRow || col.id < bounds.minCol || col.id > bounds.maxCol);
+
+          const classes = [
+            'p-2.5 rounded-xl border align-top cursor-pointer transition-all relative select-none',
+            row.bgClass,
+            isCurrent ? 'cell-current ring-0' : '',
+            isAnchorCell ? 'cell-anchor-active' : '',
+            isOutOfBounds ? 'cell-restricted-out' : '',
+          ].join(' ');
+
+          const effectsHtml = cell.effects.length
+            ? `<div class="mt-1.5 text-[10px] text-slate-300/90 leading-snug italic">${cell.effects.map(e => `- ${e}`).join('<br>')}</div>`
+            : '';
+
+          let tagHtml = '';
+          if (cell.tag) {
+            const tagObj = ANCHORS.find(a => a.label === cell.tag);
+            const tagStyle = tagObj && tagObj.id === state.activeAnchorId
+              ? `${tagObj.badgeClass} font-bold`
+              : 'bg-slate-900/70 text-slate-400 border-slate-700/80';
+            tagHtml = `<div class="mt-2"><span class="inline-block px-1.5 py-0.5 rounded border text-[9px] font-mono tracking-tight ${tagStyle}">[${cell.tag}]</span></div>`;
+          }
+
+          // Custom anchor tags inside this cell
+          const cellCustoms = (state.customAnchors || []).filter(c => c.label && c.row === row.id && c.col === col.id);
+          if (cellCustoms.length > 0) {
+            const customBadges = cellCustoms.map(c => {
+              const style = c.id === state.activeAnchorId
+                ? `${c.badgeClass} font-bold`
+                : 'bg-indigo-950/60 text-indigo-300 border-indigo-700/60';
+              return `<span class="inline-block px-1.5 py-0.5 rounded border text-[9px] font-mono tracking-tight ${style}">[${c.label}]</span>`;
+            }).join(' ');
+            tagHtml += `<div class="${cell.tag ? 'mt-1' : 'mt-2'} flex flex-wrap gap-1">${customBadges}</div>`;
+          }
+
+          html += `
+            <td data-row="${row.id}" data-col="${col.id}" class="${classes}">
+              <div class="flex items-start justify-between gap-1">
+                <div class="text-xs font-bold text-white leading-snug">${cell.name}</div>
+                ${isCurrent ? '<span class="shrink-0 w-2 h-2 rounded-full bg-amber-400 mt-1 shadow-[0_0_8px_#f59e0b]"></span>' : ''}
+              </div>
+              ${effectsHtml}
+              ${tagHtml}
+            </td>
+          `;
+        });
+
+        html += `</tr>`;
+      });
+
+      html += `</tbody>`;
+      table.innerHTML = html;
+
+      table.querySelectorAll('td[data-row]').forEach(td => {
+        td.addEventListener('click', () => {
+          const r = parseInt(td.dataset.row, 10);
+          const c = parseInt(td.dataset.col, 10);
+          moveDirectlyToCell(r, c);
+        });
+      });
+    }
+
+    function renderHistory() {
+      const container = document.getElementById('historyList');
+      document.getElementById('historyCount').textContent = state.history.length;
+
+      if (state.history.length === 0) {
+        container.innerHTML = `
+          <div class="text-center text-slate-500 text-xs py-12">
+            Nenhuma rolagem registrada ainda.<br>Use o botão <strong class="text-slate-400">Rolar</strong> ou clique em um número manual.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = state.history.map(item => `
+        <div class="rounded-xl bg-surface-950 border border-slate-800/90 p-2.5 flex items-start gap-2.5">
+          <div class="shrink-0 w-9 h-9 rounded-lg bg-surface-850 border border-slate-700 flex flex-col items-center justify-center">
+            <span class="text-xs font-extrabold text-amber-400 leading-none">${item.rollValue}</span>
+            <span class="text-[8px] text-slate-500 uppercase mt-0.5">${item.rollLabel}</span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-semibold text-slate-400 truncate">${item.dayText}</span>
+              <span class="text-[10px] font-mono text-slate-500 shrink-0">${item.from} → ${item.to}</span>
+            </div>
+            <div class="text-xs font-bold text-white truncate mt-0.5">${item.cellName}</div>
+            <div class="text-[11px] text-slate-400 truncate">${item.desc}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderAll() {
+      renderAnchors();
+      renderModeToggles();
+      renderManualDiceButtons();
+      renderSummary();
+      renderMatrix();
+      renderHistory();
+    }
+
+    /**
+     * =========================================================================
+     * EVENT LISTENERS
+     * =========================================================================
+     */
+    document.getElementById('modeD8Btn').addEventListener('click', () => {
+      state.diceMode = 'd8';
+      saveState();
+      renderAll();
+    });
+
+    document.getElementById('modeD6Btn').addEventListener('click', () => {
+      state.diceMode = 'd6p1';
+      saveState();
+      renderAll();
+    });
+
+    document.getElementById('restrictToggle').addEventListener('change', (e) => {
+      state.restricted = e.target.checked;
+      if (state.restricted) {
+        const bounds = getBounds();
+        state.currentRow = clamp(state.currentRow, bounds.minRow, bounds.maxRow);
+        state.currentCol = clamp(state.currentCol, bounds.minCol, bounds.maxCol);
+      }
+      saveState();
+      renderAll();
+      showToast(state.restricted ? 'Clima restrito às células adjacentes (3×3).' : 'Restrição removida (matriz 6×4 livre).');
+    });
+
+    document.getElementById('rollAutoBtn').addEventListener('click', rollAuto);
+
+    document.getElementById('goAnchorBtn').addEventListener('click', () => {
+      const anchor = getActiveAnchor();
+      moveDirectlyToCell(anchor.row, anchor.col);
+      showToast(`Retornou para a âncora [${anchor.label}].`);
+    });
+
+    document.getElementById('clearHistoryBtn').addEventListener('click', () => {
+      state.history = [];
+      state.periodsElapsed = 0;
+      state.lastRoll = null;
+      saveState();
+      renderAll();
+      showToast('Histórico e contador de períodos limpos.');
+    });
+
+    // Custom Anchor Form Listeners
+    const saveAnchorForm = document.getElementById('saveAnchorForm');
+    const customAnchorNameInput = document.getElementById('customAnchorNameInput');
+    const customAnchorSlotSelect = document.getElementById('customAnchorSlotSelect');
+
+    document.getElementById('cancelSaveAnchorBtn').addEventListener('click', () => {
+      saveAnchorForm.classList.add('hidden');
+      customAnchorNameInput.value = '';
+    });
+
+    document.getElementById('confirmSaveAnchorBtn').addEventListener('click', () => {
+      saveCustomAnchor(customAnchorSlotSelect.value, customAnchorNameInput.value);
+    });
+
+    customAnchorNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        saveCustomAnchor(customAnchorSlotSelect.value, customAnchorNameInput.value);
+      } else if (e.key === 'Escape') {
+        saveAnchorForm.classList.add('hidden');
+      }
+    });
+
+    const refPanel = document.getElementById('referencePanel');
+    document.getElementById('toggleRefBtn').addEventListener('click', () => {
+      refPanel.classList.toggle('hidden');
+    });
+    document.getElementById('closeRefBtn').addEventListener('click', () => {
+      refPanel.classList.add('hidden');
+    });
+
+    // Initial render
+    renderAll();
+  </script>
+</body>
+</html>
